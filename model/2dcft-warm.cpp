@@ -51,6 +51,7 @@ C csqrt(C z) { // the principal root
 }
 C expi(double x) { return {fd::cos(x), fd::sin(x)}; }
 double size1(C z) { return std::abs(z.real()) + std::abs(z.imag()); }
+double sq(double x) { return x * x; }
 
 // The FFT of M points (512, 1024 or 2048) and the scratch, slot i of WARM_SLOT points
 const FFT &fftOf(ProbeWork &w, int M) { return M <= 256 ? w.fft256 : M <= 512 ? w.fft : M <= 1024 ? w.fft1024 : w.fft2048; }
@@ -101,6 +102,20 @@ void addLnTheta(int nu, double c, double bT, double eps, C coef, int M, const FF
     const double a = A * fd::exp(-k * (c * eps + (nu <= 2 ? 0 : lift))), b = A * fd::exp(k * (c * eps - lift));
     if (std::abs(a) < 1e-18 && std::abs(b) < 1e-18) break;
     tmp[k * step] += a; tmp[M - k * step] += b;
+  }
+  fft.forward(tmp);
+  for (int j = 0; j < M; j++) out[j] += mul(coef, tmp[j]);
+}
+// Its derivative along the contour, ∂u of the sum (y^(∓k)'s terms times ∓ikc, u = 2πz), times coef, added into out
+void addDLnTheta(int nu, double c, double bT, double eps, C coef, int M, const FFT &fft, C *tmp, C *out) {
+  std::fill(tmp, tmp + M, C(0));
+  const int step = c == 1 ? 2 : 1;
+  for (int k = 1; k * step < M / 2; k++) {
+    const double om = -fd::expm1(-bT * k), sg = (k & 1) ? 1 : -1;
+    const double A = (nu == 1 ? -1 : nu == 4 ? -1 : sg) / (k * om), lift = nu <= 2 ? bT : bT / 2, kc = k * c;
+    const double a = A * fd::exp(-k * (c * eps + (nu <= 2 ? 0 : lift))), b = A * fd::exp(k * (c * eps - lift));
+    if (kc * std::abs(a) < 1e-18 && kc * std::abs(b) < 1e-18) break;
+    tmp[k * step] += C(0, -kc * a); tmp[M - k * step] += C(0, kc * b);
   }
   fft.forward(tmp);
   for (int j = 0; j < M; j++) out[j] += mul(coef, tmp[j]);
@@ -230,14 +245,28 @@ Sectors sectors(double zU, double bL, double bR) {
   return {U / S, Ug / S, T / S, Tg / S};
 }
 
-// ---- The orbifold's twist field ----
+// ---- The orbifold's twist fields ----
 //
-// Its chiral block from an untwisted primary of weight h (Dixon, Friedan, Martinec and Shenker's double cover, on the
+// σ's chiral block from an untwisted primary of weight h (Dixon, Friedan, Martinec and Shenker's double cover, on the
 // torus): B_h(u) = (2πi)^(−1/8) (θ1'(0)/θ1(z|τ))^(1/8) W_A^(−1/2) e^(2πiΠh) q^(1/24)/η(τ), z = u/2π, τ = iβ/2π, where W_A
 // and Π are the double cover's Prym differential's A-period and its period ratio. By Fay's identities,
-// λ(2Π) = (θ2(z/2|2τ)/θ3(z/2|2τ))⁴ and √W_A = θ3(0|2Π)/θ3(z/2|2τ). Π comes from λ by the arithmetic–geometric mean,
-// iπ·2Π = −π M(1, √(1 − λ))/M(1, √λ), its branch (a whole multiple of 2πi) the one by ln λ, which the theta series
-// carry continuously along the contour (e^(2πiΠ)/λ stays near the positive axis). The lines of B_hL × conj B_hR̄ fall
+// λ(2Π) = (θ2(z/2|2τ)/θ3(z/2|2τ))⁴ and √W_A = θ3(0|2Π)/θ3(z/2|2τ). Π comes from λ by Jacobi's nome series (e^(2πiΠ) is
+// the nome of λ), its branch (a whole multiple of 2πi) the one by ln λ, which the theta series carry continuously
+// along the contour (e^(2πiΠ)/λ stays near the positive axis). Near the cusp λ = 1, on a hot ring (β < π, wherever
+// |1 − λ| < |λ|), λ holds Π only in 1 − λ, of the order of e^(−π²/β), under the series' rounding: there 1 − λ is a
+// product in the dual frame (τ̃ = −1/2τ: θ3² − θ4² = 4θ2(2x|4T)θ3(2x|4T)), and Π comes from its nome, the nome of
+// −1/2Π: ln e^(2πiΠ) = π²/ln q̃.
+//
+// τ = 2α_−½ᾱ_−½σ (h = h̄ = 9/16) is ∂X's leading term at a twist field, ∂X(z)σ(0) ~ z^(−½)α_−½σ, so its block is
+// ⟨∂X(z)∂X(w)⟩ in σ's, z and w taken to the two twist fields: the double cover's odd Bergman kernel B, A-normalized,
+// less the classical part, the momentum the block carries round the ring, 8π²h ω̂(z)ω̂(w) (ω̂ = ω/W_A). With
+// ω = θ1(z − ẑ/2)/√(θ1(z)θ1(z − ẑ)) (the twist fields at 0 and ẑ = u/2π), B = ½[Y(z)/Y(w) K₋(z − w) + Y(w)/Y(z) K₊(z − w)]
+// + κ ω(z)ω(w), Y = √(θ1(z)/θ1(z − ẑ)), K∓ = −∂Φ_(∓ẑ/2), Φ_a(x) = θ1(x + a)θ1'(0)/θ1(x)θ1(a); κ, its A-normalization,
+// follows from T's Ward identity at a twist field (T's residue there is ∂ẑ ln B_h), and the h-dependent part from
+// Rauch's variation of the period, ∂ẑ(2πiΠ) = −4π²ω̂(ẑ)² in the local coordinate. Together a first-order operator on
+// σ's block: B^τ_h = B_h D_h, D_h = 2∂u ln[θ1(ẑ/2|τ) θ1(ẑ|τ)^(−½) W_A^(−1) e^(4πiΠh)] = Q + hP, P = 4∂u(2πiΠ),
+// ∂u(2πiΠ) = ∂u ln λ/θ4(0|2Π)⁴ (dλ/dτ' = iπλ(1 − λ)θ3(0|τ')⁴), D_h → 1/u at u → 0 (τ's own OPE). τ's lines fall where
+// σ's do, with the same projection and KMS. The lines of B_hL × conj B_hR̄ fall
 // at 1/8 − Δ + K/2 (offset δ = 1/16 − h each side, the coefficients at k = 2(ν − δ) ≥ −2N, N the start's own
 // oscillators); the twisted states the trace reaches are those of whole K (the projection onto states even under
 // X → −X), and the ring gives back by KMS (the twisted sector's starts): a transition's partner has the weight
@@ -257,10 +286,55 @@ constexpr double TINY = 1e-15; // a transition of a smaller weight is none
 constexpr double NOISE = 1e-15; // the rounding of a coefficient, of the contour's samples' size
 constexpr double FAINT = 1e-12; // a start whose lines are all under this adds nothing
 constexpr int OCT = 64;         // the octaves the pairing tells apart
-constexpr int TWIST_M = 1024;  // the most points (past them, at β under 0.35, the hottest lines are folded)
+constexpr int TWIST_M = 1024;  // the most points (past them, at β under 0.25, a start's hottest coefficients are left out:
+                               // under 1e-12 of the whole at β = 2/9, the hottest Forte takes τ)
 
-// One side's blocks on the contour Im u = −depth: the h-independent part's logarithm (B) and L = ln e^(2πiΠ) − iu + shift
-void twistContour(double b, double depth, double shift, int M, const FFT &fft, C *tmp, C *B, C *P) {
+// ln q − ln(λ/16) of Jacobi's nome series (above, twistContour)
+C jacobiTail(C lam) {
+  const C sq = csqrt(C(1) - lam), s4 = csqrt(sq), s1 = C(1) + s4, ds = mul(mul(s1, s1), C(1) + sq);
+  const C eps = 0.5 * cdiv(lam, ds), e4 = mul(mul(eps, eps), mul(eps, eps));
+  C ser = 0, pw = 1;
+  for (int i = 1; i < NOME_TERMS; i++) {
+    pw = mul(pw, e4);
+    const C t = NOME[i] * pw;
+    ser += t;
+    if (size1(t) < 1e-17) break;
+  }
+  return clog(cdiv(C(8), ds)) + clog(C(1) + ser);
+}
+
+// θ3 (kind 3), θ4 (4) or θ2 (2) at x, of nome e^(−a), by its series round its largest term: ln θ and ∂x ln θ
+struct LnD { C ln, d; };
+LnD thetaSum(C x, double a, int kind) {
+  const double off = kind == 2 ? 0.5 : 0, top = -PI * x.imag() / a - off; // (Re of −a v² + 2πivx is largest at v = −π Im x/a)
+  const int n0 = static_cast<int>(std::floor(top));
+  double emax = -INFINITY;
+  for (int n = n0; n <= n0 + 1; n++) { const double v = n + off; emax = std::max(emax, -a * v * v - 2 * PI * v * x.imag()); }
+  C S = 0, Sd = 0;
+  const int span = static_cast<int>(std::sqrt(45 / a)) + 2;
+  for (int n = n0 - span; n <= n0 + 1 + span; n++) {
+    const double v = n + off, re = -a * v * v - 2 * PI * v * x.imag() - emax;
+    if (re < -45) continue;
+    const C t = cexp(C(re, 2 * PI * v * x.real())) * (kind == 4 && (n & 1) ? -1.0 : 1.0);
+    S += t; Sd += C(0, 2 * PI * v) * t;
+  }
+  return {C(emax, 0) + clog(S), cdiv(Sd, S)};
+}
+
+// One side's blocks on the contour Im u = −depth: the h-independent part's logarithm (B) and L = ln e^(2πiΠ) − iu + shift;
+// and for τ (Q, Pd given) its dressing D_h = Q + h Pd (the excited twist field's block over σ's, below)
+void twistContour(double b, double depth, double shift, int M, const FFT &fft, C *tmp, C *B, C *P, C *Q = nullptr, C *Pd = nullptr) {
+  if (Q) {
+    // Q less its Π part: 2 ∂ ln θ1(z/2|τ) − ∂ ln θ1(z|τ) + 4 ∂ ln θ3(z/2|2τ) (the linear terms' i/4 and i/2 cancel); Pd, for now
+    // ∂ ln λ = i + 4 ∂(ln θ2(z/2|2τ) − ln θ3(z/2|2τ))
+    std::fill(Q, Q + M, C(0));
+    addDLnTheta(1, 0.5, b, depth, 2, M, fft, tmp, Q);
+    addDLnTheta(1, 1, b, depth, -1, M, fft, tmp, Q);
+    addDLnTheta(3, 0.5, 2 * b, depth, 4, M, fft, tmp, Q);
+    std::fill(Pd, Pd + M, C(0, 1));
+    addDLnTheta(2, 0.5, 2 * b, depth, 4, M, fft, tmp, Pd);
+    addDLnTheta(3, 0.5, 2 * b, depth, -4, M, fft, tmp, Pd);
+  }
   // ln λ = 4(ln θ2(z/2|2τ) − ln θ3(z/2|2τ)) = 4(cst2 − cst3) + iu + 4 Σ (into P for now)
   std::fill(P, P + M, C(4) * (lnThetaConst(2, 2 * b) - lnThetaConst(3, 2 * b)));
   addLnTheta(2, 0.5, 2 * b, depth, 4, M, fft, tmp, P);
@@ -274,23 +348,41 @@ void twistContour(double b, double depth, double shift, int M, const FFT &fft, C
     const C iu{depth, 4 * PI * j / M}; // i·u, u = s − i·depth
     const C lnLam = P[j] + iu, lam = cexp(lnLam);
     // Jacobi's nome: q = ε + 2ε⁵ + 15ε⁹ + …, ε = (1 − s)/2(1 + s) = λ/2(1 + s)²(1 + s²), s = (1 − λ)^(1/4) (A005797), its log
-    // by ln λ's branch: ln q = ln λ − ln 16 + ln(8/(1 + s)²(1 + s²)) + ln(1 + 2ε⁴ + …), the last two near the real axis
-    const C sq = csqrt(C(1) - lam), s4 = csqrt(sq), s1 = C(1) + s4, ds = mul(mul(s1, s1), C(1) + sq);
-    const C eps = 0.5 * cdiv(lam, ds), e4 = mul(mul(eps, eps), mul(eps, eps));
-    C ser = 0, pw = 1;
-    for (int i = 1; i < NOME_TERMS; i++) {
-      pw = mul(pw, e4);
-      const C t = NOME[i] * pw;
-      ser += t;
-      if (size1(t) < 1e-17) break;
+    // by ln λ's branch: ln q = ln λ − ln 16 + ln(8/(1 + s)²(1 + s²)) + ln(1 + 2ε⁴ + …), the last two near the real axis.
+    // Near the cusp λ = 1 (a hot ring's σ's close together, where ε → ½ and the series barely converges) the same
+    // series from 1 − λ, the nome of −1/2Π, ln q = π²/ln q̃, on the branch the first gives (to within its 2πi)
+    C lq = lnLam - 4 * LN2 + jacobiTail(lam), lam1 = C(1) - lam, dl1 = 0;
+    const bool cusp = b < PI && cabs(lam1) < cabs(lam); // (where the dual frame's nome, e^(−π²/β), is under e^(−π))
+    if (cusp) {
+      // 1 − λ from the dual frame, where it is a product (θ3² − θ4² = 4θ2(2x|4T)θ3(2x|4T)), not a difference of
+      // two near 1: λ = (θ4(w|τ̃)/θ3(w|τ̃))⁴, w = z/4τ, τ̃ = −1/2τ, nome e^(−π²/β); and its ∂u ln
+      const C w{-depth / (4 * b), -PI * j / (M * b)}; // (u = s − i·depth, s = 4πj/M: w = −iu/4β)
+      const double a1 = PI * PI / b;
+      const LnD t3 = thetaSum(w, a1, 3), t4 = thetaSum(w, a1, 4), u2 = thetaSum(2.0 * w, 4 * a1, 2), u3 = thetaSum(2.0 * w, 4 * a1, 3);
+      const C rho = cexp(2.0 * (t4.ln - t3.ln)), r1 = cdiv(rho, C(1) + rho);
+      lam1 = cexp(C(2 * LN2) + u2.ln + u3.ln + clog(C(1) + rho) - 2.0 * t3.ln);
+      dl1 = mul(C(0, -1 / (4 * b)), 2.0 * (u2.d + u3.d) - 2.0 * t3.d + 2.0 * mul(r1, t4.d - t3.d));
+      // the nome of −1/2Π, from 1 − λ by Jacobi's series, ln q = π²/ln q̃ (on the branch the first gives, to within 2πi)
+      const C lqd = cdiv(C(PI * PI), clog(lam1) - 4 * LN2 + jacobiTail(lam1));
+      lq = lqd + C(0, TAU * std::nearbyint((lq - lqd).imag() / TAU));
     }
-    const C lq = lnLam - 4 * LN2 + clog(cdiv(C(8), ds)) + clog(C(1) + ser);
-    // θ3(0|2Π) = Σ_n e^(2πiΠ n²)
+    // θ3(0|2Π) = Σ_n e^(2πiΠ n²) (and θ4(0|2Π), Σ n² e^(2πiΠ n²) for τ)
     const C nome = cexp(lq);
-    C th = 1, p = nome, step = mul(nome, mul(nome, nome)), n2 = mul(nome, nome);
-    for (int n = 1; n < 400 && cabs(p) > 1e-18; n++) { th += 2.0 * p; p = mul(p, step); step = mul(step, n2); }
+    C th = 1, t4 = 1, s2 = 0, p = nome, step = mul(nome, mul(nome, nome)), n2 = mul(nome, nome);
+    for (int n = 1; n < 400 && cabs(p) > 1e-18; n++) {
+      th += 2.0 * p; t4 += (n & 1 ? -2.0 : 2.0) * p; s2 += 2.0 * n * n * p;
+      p = mul(p, step); step = mul(step, n2);
+    }
     B[j] -= clog(th);
     P[j] = lq - iu + shift;
+    if (Q) {
+      // ∂u(2πiΠ) = ∂ ln λ/θ4(0|2Π)⁴ (dλ/dτ' = iπλ(1 − λ)θ3(0|τ')⁴, τ' = 2Π), at the cusp −∂ ln(1 − λ)/λθ3(0|2Π)⁴;
+      // Q's Π part −4 ∂ ln θ3(0|2Π)
+      const C t2 = mul(t4, t4), th2 = mul(th, th);
+      const C dPi = cusp ? -1.0 * cdiv(dl1, mul(C(1) - lam1, mul(th2, th2))) : cdiv(Pd[j], mul(t2, t2));
+      Q[j] -= 4.0 * mul(cdiv(s2, th), dPi);
+      Pd[j] = 4.0 * dPi;
+    }
   }
 }
 
@@ -316,7 +408,7 @@ struct Walker {
 
 } // namespace
 
-int twistLines(double r, double bL, double bR, double theta, double D, double zOrb, ProbeLine *raw, int maxRaw, ProbeWork &w, double *dc) {
+int twistLines(double r, double bL, double bR, double theta, double D, double zOrb, bool tau, ProbeLine *raw, int maxRaw, ProbeWork &w, double *dc) {
   D = std::min(D, static_cast<double>(DMAX));
   const double bmin = std::min(bL, bR), hot = TCUT / bmin, need = D + 2 * hot + 4;
   const double dmax = std::min(D + 1 + hot, STARTS); // the starts' Δ (a heavier one's lines given back fall past D)
@@ -328,12 +420,16 @@ int twistLines(double r, double bL, double bR, double theta, double D, double zO
   int s = 0;
   const auto next = [&]() { return slot(w, s++, stride); };
   C *B = next(), *L = next(), *tmp = next();
+  // τ's dressing [contour][side] (on a ring at rest the two sides' are one)
+  C *Qd[2][2] = {}, *Pd[2][2] = {};
+  if (tau) for (int c = 0; c < 2; c++) for (int side = 0; side < (bL != bR ? 2 : 1); side++) { Qd[c][side] = next(); Pd[c][side] = next(); }
+  if (tau && bL == bR) for (int c = 0; c < 2; c++) { Qd[c][1] = Qd[c][0]; Pd[c][1] = Pd[c][0]; }
   // walkers [contour][side]: near (0) and far (1), left x = m/r + nr at βL, right x̄ = m/r − nr at βR
   Walker wN0(w, s, M), wN1(w, s, M), wF0(w, s, M), wF1(w, s, M);
   Walker *wk[2][2] = {{&wN0, &wN1}, {&wF0, &wF1}};
   // (on a ring at rest the two sides' contours are one)
   for (int c = 0; c < 2; c++) for (int side = 0; side < 2; side++) {
-    if (side == 0 || bL != bR) twistContour(b[side], c ? b[side] - cF[side] : cN, b[side], M, fft, tmp, B, L);
+    if (side == 0 || bL != bR) twistContour(b[side], c ? b[side] - cF[side] : cN, b[side], M, fft, tmp, B, L, Qd[c][side], Pd[c][side]);
     wk[c][side]->init(B, L, r, side ? -1 : 1);
   }
   // each start's coefficients: FFT work (near and far, each side), and the two kinds: direct (ad: the block's, less
@@ -365,10 +461,13 @@ int twistLines(double r, double bL, double bR, double theta, double D, double zO
   int n = 0;
   // a start's coefficients from its walkers' blocks at row position (fwd: G, else Gb), light: near ones too
   double noise[2][2];
-  const auto coefficients = [&](bool fwd, bool light) {
+  // (τ: each block dressed by D_h = Q + hP, h the side's, hs[side])
+  const auto coefficients = [&](bool fwd, bool light, const double *hs) {
     for (int c = light ? 0 : 1; c < 2; c++) for (int side = 0; side < 2; side++) {
       const Walker &k = *wk[c][side];
-      std::copy(fwd ? k.G : k.Gb, (fwd ? k.G : k.Gb) + M, fw[c][side]);
+      const C *G = fwd ? k.G : k.Gb;
+      if (tau) { const C *Q = Qd[c][side], *P = Pd[c][side]; for (int j = 0; j < M; j++) fw[c][side][j] = mul(G[j], Q[j] + hs[side] * P[j]); }
+      else std::copy(G, G + M, fw[c][side]);
       fft.inverse(fw[c][side]);
       // the rounding each coefficient carries: NOISE of the samples' size (Parseval: the coefficients' root sum of squares)
       double ss = 0;
@@ -473,7 +572,8 @@ int twistLines(double r, double bL, double bR, double theta, double D, double zO
     for (int m = 0; m <= Mm && faint < 2; m++) {
       if (m > 0) for (int c = 0; c < 2; c++) { if (c == 0 && m - 1 > mhi) continue; for (Walker *k : wk[c]) k->forward(); }
       const bool light = m >= mlo && m <= mhi;
-      coefficients(true, light);
+      const double hs[2] = {sq(m / r + nn * r) / 4, sq(m / r - nn * r) / 4};
+      coefficients(true, light, hs);
       const double top = start(m, nn, still && nn > 0 && m > 0);
       faint = m > mhi && top < FAINT ? faint + 1 : 0;
       if (m == 0) rowFaint = std::floor(mhi) < std::ceil(mlo) && top < FAINT;
@@ -484,7 +584,8 @@ int twistLines(double r, double bL, double bR, double theta, double D, double zO
     for (int m = -1; m >= -Mm && faint < 2; m--) {
       for (int c = 0; c < 2; c++) { if (c == 0 && m + 1 < mlo) continue; for (Walker *k : wk[c]) k->backward(); }
       const bool light = m >= mlo && m <= mhi;
-      coefficients(false, light);
+      const double hs[2] = {sq(m / r + nn * r) / 4, sq(m / r - nn * r) / 4};
+      coefficients(false, light, hs);
       const double top = start(m, nn, false);
       faint = m < mlo && top < FAINT ? faint + 1 : 0;
     }

@@ -234,14 +234,15 @@ Spectrum product(const Spectrum &a, const Spectrum &a0, const Spectrum &b, const
 }
 
 // The orbifold at r = 1 is the circle at R = 2 (Ginsparg, Nucl. Phys. B 295 (1988) 153; Dijkgraaf, Verlinde and Verlinde,
-// Commun. Math. Phys. 115 (1988) 649): its twist field σ (h = h̄ = 1/16) is the circle's e^(iX/2), its cos X the circle's (2, 0).
-// At r = √2 it is two Ising models: σ one's spin field, cos(2X/√2) one's energy ε, cos(X/√2) the two spins' product, and its
-// modulus ∂X∂̄X the two energies'. Each warm spectrum against the other's, on rings at rest and turning; then on each new
+// Commun. Math. Phys. 115 (1988) 649): its twist field σ (h = h̄ = 1/16) is the circle's e^(iX/2), its excited twist field τ
+// (h = h̄ = 9/16) the circle's e^(3iX/2), its cos X the circle's (2, 0). At r = √2 it is two Ising models: σ one's spin field,
+// cos(2X/√2) one's energy ε, cos(X/√2) the two spins' product, τ one's energy times the other's spin, and its modulus ∂X∂̄X
+// the two energies'. Each warm spectrum against the other's, on rings at rest and turning; then on each new
 // probe detailed balance at rest (pe = e^(−βw) pa, xe = e^(−βw) xa), a second pickup at −θ the conjugate with the same
 // lines, and the cold limit (β → ∞: the cold spectrum).
 void warmProbes() {
   const double S2 = std::sqrt(2.0);
-  const Primary sigmaOrb{1, 0, 1, 1}, ising2{1, 0, 0, 2};
+  const Primary sigmaOrb{1, 0, 1, 1}, tauOrb{1, 0, 2, 1}, ising2{1, 0, 0, 2};
   struct Ring { double beta, omega, theta; };
   const Ring rings[] = {{3, 0, 0.3}, {2, 0, 1.1}, {8, 0, 0.4}, {4, -0.6, 2.0}, {20, 0.9, 0.3}, {2.5, 0.2, 2.5}};
   for (const Ring &g : rings)
@@ -250,6 +251,7 @@ void warmProbes() {
       const double tol = D > 20 ? 1e-8 : 1e-10;
       same(spectrum(LIGHTEST, ORBIFOLD, 1, g.beta, g.omega, g.theta, D), spectrum(LIGHTEST, CIRCLE, 2, g.beta, g.omega, g.theta, D), tol, "orbifold σ at 1 = circle e^(iX/2) at 2" + at);
       same(spectrum(PRIMARY, ORBIFOLD, 1, g.beta, g.omega, g.theta, D, sigmaOrb), spectrum(LIGHTEST, CIRCLE, 2, g.beta, g.omega, g.theta, D), tol, "orbifold Primary σ at 1" + at);
+      same(spectrum(PRIMARY, ORBIFOLD, 1, g.beta, g.omega, g.theta, D, tauOrb), spectrum(PRIMARY, CIRCLE, 2, g.beta, g.omega, g.theta, D, {3, 0, 0, 1}), tol, "orbifold τ at 1 = circle e^(3iX/2) at 2" + at);
       same(spectrum(PRIMARY, ORBIFOLD, 1, g.beta, g.omega, g.theta, D, {1, 0, 0, 1}), spectrum(PRIMARY, CIRCLE, 2, g.beta, g.omega, g.theta, D, {2, 0, 0, 1}), tol, "orbifold cos X at 1 = circle (2, 0) at 2" + at);
       same(spectrum(LIGHTEST, ISING, 1, g.beta, g.omega, g.theta, D), spectrum(LIGHTEST, ORBIFOLD, S2, g.beta, g.omega, g.theta, D), tol, "Ising σ = orbifold σ at √2" + at);
       // (ε₁ ± ε₂)/√2: Ising's lines, its static weight ± ⟨ε⟩² (the two copies' one-point functions, at w = 0 alone)
@@ -267,7 +269,15 @@ void warmProbes() {
       const Spectrum s = spectrum(LIGHTEST, ISING, 1, g.beta, g.omega, g.theta, F), s0 = spectrum(LIGHTEST, ISING, 1, g.beta, g.omega, 0, F);
       same(spectrum(MODULUS, ORBIFOLD, S2, g.beta, g.omega, g.theta, D), product(e, e0, e, e0, D), 1e-10, "orbifold modulus at √2 = ε ⊗ ε" + at);
       same(spectrum(PRIMARY, ORBIFOLD, S2, g.beta, g.omega, g.theta, D, {1, 0, 0, 1}), product(s, s0, s, s0, D), 1e-10, "orbifold cos(X/√2) at √2 = σ ⊗ σ" + at);
+      same(spectrum(PRIMARY, ORBIFOLD, S2, g.beta, g.omega, g.theta, D, tauOrb), product(e, e0, s, s0, D), 1e-10, "orbifold τ at √2 = ε ⊗ σ" + at);
     }
+  // the twist fields on hot rings (as hot as Forte's Ring temperature takes τ, β = 2/9 a side; the circle's own lines, from its
+  // vacuum series to NB levels, hold to about 1e-8 there, and only to D ≈ 12)
+  for (const Ring &g : {Ring{0.4, 0, 0.7}, Ring{0.44, 0.5, 1.3}, Ring{0.25, 0.1, 0.7}, Ring{0.22, 0, 2.1}, Ring{1.1, -0.8, 0.9}}) {
+    const std::string at = " at β " + std::to_string(g.beta) + " Ω " + std::to_string(g.omega);
+    same(spectrum(PRIMARY, ORBIFOLD, 1, g.beta, g.omega, g.theta, 12, tauOrb), spectrum(PRIMARY, CIRCLE, 2, g.beta, g.omega, g.theta, 12, {3, 0, 0, 1}), 1e-8, "hot orbifold τ at 1 = circle e^(3iX/2) at 2" + at);
+    same(spectrum(PRIMARY, ORBIFOLD, 1, g.beta, g.omega, g.theta, 12, sigmaOrb), spectrum(LIGHTEST, CIRCLE, 2, g.beta, g.omega, g.theta, 12), 1e-8, "hot orbifold σ at 1 = circle e^(iX/2) at 2" + at);
+  }
   // Δ = 2 at r = 1, where the orbifold is the circle at R = 2 (Ginsparg; Dijkgraaf, Verlinde and Verlinde): the
   // orbifold's ∂X∂̄X is (V(4,0) + V(0,1))/√2 there and its cos 2X is (V(4,0) + V(0,1))/2 + ∂X∂̄X/√2, the circle's
   // three scalars of weights (1, 1), each a two-point function of its own (their charges differ)
@@ -280,13 +290,14 @@ void warmProbes() {
       same(spectrum(PRIMARY, ORBIFOLD, 1, g.beta, g.omega, g.theta, D, {2, 0, 0, 1}), combination({{0.25, a}, {0.25, b}, {0.5, mod}}), 1e-11, "orbifold cos 2X at 1 = circle's at 2" + at);
     }
   // the orbifold's cosines up to h, h̄ ≤ WARM_H: past it, cold
-  ok(probeHot(PRIMARY, ORBIFOLD, {2, 0, 0, 1}, 1) && probeHot(PRIMARY, ORBIFOLD, {0, 1, 0, 1}, 2.4) && probeHot(PRIMARY, ORBIFOLD, {1, 0, 1, 1}, 8), "light cosines and σ warm at their radii");
+  ok(probeHot(PRIMARY, ORBIFOLD, {2, 0, 0, 1}, 1) && probeHot(PRIMARY, ORBIFOLD, {0, 1, 0, 1}, 2.4) && probeHot(PRIMARY, ORBIFOLD, {1, 0, 1, 1}, 8) && probeHot(PRIMARY, ORBIFOLD, tauOrb, 8),
+     "light cosines, σ and τ warm at their radii");
   ok(!probeHot(PRIMARY, ORBIFOLD, {3, 0, 0, 1}, 1) && !probeHot(PRIMARY, ORBIFOLD, {0, 1, 0, 1}, 2.5) && probeHot(PRIMARY, ORBIFOLD, {3, 0, 0, 1}), "heavier cosines cold at theirs");
   same(spectrum(PRIMARY, ORBIFOLD, 2.5, 0.5, 0.3, 0.7, 32, {0, 1, 0, 1}), spectrum(PRIMARY, ORBIFOLD, 2.5, 0, 0, 0.7, 32, {0, 1, 0, 1}), 0, "a heavier cosine on a warm orbifold sounds as on a cold one");
   // cos(X/r), the lightest past r = 2, as its Primary (1, 0)
   for (double r : {2.5, 3.7}) same(spectrum(LIGHTEST, ORBIFOLD, r, 3, 0.3, 0.8, 16), spectrum(PRIMARY, ORBIFOLD, r, 3, 0.3, 0.8, 16, {1, 0, 0, 1}), 1e-10, "orbifold lightest past r = 2 = its cos(X/r) at " + std::to_string(r));
   struct Probed { Probe p; Theory t; double R; Primary q; const char *name; };
-  const Probed probes[] = {{LIGHTEST, ORBIFOLD, 1.3, {}, "orbifold σ"}, {PRIMARY, ORBIFOLD, 1.3, {1, 1, 0, 1}, "orbifold cos (1, 1)"},
+  const Probed probes[] = {{LIGHTEST, ORBIFOLD, 1.3, {}, "orbifold σ"}, {PRIMARY, ORBIFOLD, 1.3, tauOrb, "orbifold τ"}, {PRIMARY, ORBIFOLD, 1.3, {1, 1, 0, 1}, "orbifold cos (1, 1)"},
                            {MODULUS, ORBIFOLD, 1.3, {}, "orbifold modulus"}, {LIGHTEST, ORBIFOLD, 2.6, {}, "orbifold cos(X/r)"},
                            {LIGHTEST, ISING, 1, {}, "Ising σ"}, {PRIMARY, ISING, 1, ising2, "Ising ε"}};
   for (const Probed &x : probes) {
@@ -316,7 +327,6 @@ void warmProbes() {
     // (a cold family's lines run to D past its own Δ, a warm spectrum's to D)
     same(spectrum(x.p, x.t, x.R, 400, 0, theta, 24), spectrum(x.p, x.t, x.R, 0, 0, theta, 24), 1e-12, std::string(x.name) + ": cold limit", 24);
   }
-  ok(!probeHot(PRIMARY, ORBIFOLD, {1, 0, 2, 1}), "the orbifold's τ stays cold");
   ok(!probeHot(PRIMARY, static_cast<Theory>(MINIMAL0 + 1), {}), "the tricritical Ising model stays cold");
 }
 

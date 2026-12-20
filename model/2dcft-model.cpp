@@ -946,11 +946,11 @@ double probeNote(Probe p, Theory t, double R, const Primary &q) {
 
 bool probeHot(Probe p, Theory t, const Primary &q, double R) {
   if (p == HEAT || p == ENERGY || t == CIRCLE) return true;
-  // the orbifold's (all but τ, the excited twist field; its cosines up to WARM_H) and the Ising model's σ and ε (2dcft-warm.h)
+  // the orbifold's (its cosines up to WARM_H, its twist fields σ and τ) and the Ising model's σ and ε (2dcft-warm.h)
   if (t == ORBIFOLD) {
     if (p == MODULUS || p == LIGHTEST) return true;
-    if (p != PRIMARY || q.sector == 2) return false;
-    if (q.sector == 1 || !(R > 0)) return true;
+    if (p != PRIMARY) return false;
+    if (q.sector >= 1 || !(R > 0)) return true;
     const Field f = primaryOf(t, R, q);
     return std::max(f.h, f.hb) <= WARM_H;
   }
@@ -965,8 +965,8 @@ void scaleLines(ProbeLine *l, int n, double s, double *dc) {
   if (dc) { dc[0] *= s; dc[1] *= s; }
 }
 // The orbifold's and the Ising model's warm lines (probeHot), unmerged, into raw: the orbifold's cosines and modulus
-// as the circle's at R, weighed by the untwisted states' share, and the sectors the circle has not; its twist field
-// σ, and the Ising model's σ and ε, from their torus correlators (2dcft-warm.h). dc as probeLines' (zeroed).
+// as the circle's at R, weighed by the untwisted states' share, and the sectors the circle has not; its twist fields
+// σ and τ, and the Ising model's σ and ε, from their torus correlators (2dcft-warm.h). dc as probeLines' (zeroed).
 int warmLines(Probe p, Theory t, double R, double beta, double omega, double theta, double D, ProbeLine *raw, ProbeWork &work, double *dc, const Primary &q) {
   const double bL = beta * (1 - omega), bR = beta * (1 + omega), r = dual(R);
   if (t != ORBIFOLD) {
@@ -981,7 +981,7 @@ int warmLines(Probe p, Theory t, double R, double beta, double omega, double the
     return n + warm::modulusSectors(bL, bR, theta, D, s, raw + n, RAW - n, work, dc);
   }
   // σ: the lightest up to r = 2 (where cos(X/r) is as light)
-  if (p == PRIMARY ? q.sector == 1 : r <= 2) return warm::twistLines(r, bL, bR, theta, D, e.Z / (2 * s.U), raw, RAW, work, dc);
+  if (p == PRIMARY ? q.sector >= 1 : r <= 2) return warm::twistLines(r, bL, bR, theta, D, e.Z / (2 * s.U), p == PRIMARY && q.sector == 2, raw, RAW, work, dc);
   double d[2] = {0, 0};
   int n;
   if (p == LIGHTEST) {
