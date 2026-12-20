@@ -20,12 +20,14 @@ struct Sectors { double U, Ug, T, Tg; };
 Sectors sectors(double zU, double bL, double bR);
 
 // The twist field σ (h = h̄ = 1/16) on the orbifold at r = dual(R) ≥ 1, from the double cover's Prym period (Dixon,
-// Friedan, Martinec and Shenker; Fay): each untwisted state (m, n) going to the twisted sector, and back by KMS.
+// Friedan, Martinec and Shenker; Fay): each untwisted state (m, n) going to the twisted sector, and back by KMS; or
+// (tau) the excited twist field τ = 2α_−½ᾱ_−½σ (h = h̄ = 9/16), each of σ's chiral blocks dressed by the twisted
+// current's propagator (2dcft-warm.cpp), its lines at σ's.
 // zOrb: the orbifold's Z over the circle's at the same r (Z_orb/Z_U, without the Casimir terms), as the blocks are
 // normalised by the circle's. key: TWIST | |m| << 22 | n << 14 | (K + 8192), n ≥ 0, w = |1/8 + K − m²/2r² − n²r²/2|.
 // The weight at w = 0 into dc (added).
 constexpr uint32_t TWIST = 1u << 30;
-int twistLines(double r, double bL, double bR, double theta, double D, double zOrb, ProbeLine *raw, int maxRaw, ProbeWork &w, double *dc);
+int twistLines(double r, double bL, double bR, double theta, double D, double zOrb, bool tau, ProbeLine *raw, int maxRaw, ProbeWork &w, double *dc);
 
 // cos(pX) of weights (h, h̄) on the orbifold: the lines of its g-twisted untwisted trace (the lattice's k = 0 to ±p,
 // at w = h + h̄ + N, and back) and of the twisted sector (at whole w: there the cosine acts on the fixed points and
