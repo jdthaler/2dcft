@@ -8,10 +8,15 @@ if (PROJECT_IS_TOP_LEVEL)
 endif()
 
 add_library(cft_model STATIC
-  model/2dcft-model.cpp model/2dcft-minimal.cpp model/2dcft-rational.cpp model/2dcft-fft.cpp model/2dcft-fdlibm.cpp)
+  model/2dcft-model.cpp model/2dcft-minimal.cpp model/2dcft-rational.cpp model/2dcft-fft.cpp model/2dcft-fdlibm.cpp model/2dcft-warm.cpp)
 target_include_directories(cft_model PUBLIC model)
 target_compile_features(cft_model PUBLIC cxx_std_20)
 set_target_properties(cft_model PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
+# No fused multiply-adds: the WebAssembly has none and rounds every product, and on Apple silicon clang would
+# fuse them (x86-64 without -mfma has none), so the plugins give the WebAssembly's numbers on every machine.
+if (NOT MSVC AND NOT EMSCRIPTEN)
+  target_compile_options(cft_model PRIVATE -ffp-contract=off)
+endif()
 
 if (PROJECT_IS_TOP_LEVEL)
   enable_testing()

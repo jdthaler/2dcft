@@ -177,14 +177,18 @@ double solveBeta(Theory t, double R, double mean, double omega = 0, double guess
 // Cold, each is exact in every theory: a scalar of dimension Δ (h = h̄ = Δ/2) has lines at Δ + N,
 // weights Σ_{a+b=N} (2h)_a (2h)_b/(a! b!) = (2Δ)_N/N!, spins a − b. Hot, ENERGY is exact everywhere;
 // MODULUS and LIGHTEST are computed on the circle, from the free boson by Wick's theorem (its zero
-// modes in the lattice's ensemble, its oscillators each in its own); on the other theories they
-// stay cold (their hot spectra need the theory's OPE coefficients).
+// modes in the lattice's ensemble, its oscillators each in its own); on the orbifold, its circle's
+// states (half of them, those even under X → −X), their trace with the reflection, and the twisted
+// sector, the twist field σ from the double cover's Prym period (2dcft-warm.h); on the Ising model
+// (LIGHTEST its spin field σ) from its torus correlator; on the other theories they stay cold
+// (their hot spectra need the theory's OPE coefficients and torus blocks).
 // QUENCH is the ring let go from a boundary state (below, Quench). On the minimal models T + T̄'s
 // vacuum term is c(k³ − k)/12; they have no modulus.
 // PRIMARY: any primary O of the theory (below, Primary), of weights (h, h̄): cold, its family, lines at
 // h + h̄ + N of spins h − h̄ + a − b, weights Σ_{a+b=N} (2h)_a (2h̄)_b/(a! b!), exact in every theory (its
 // two-point function on the cylinder is fixed by conformal symmetry alone); hot on the circle, its
-// vertex operators by Wick's theorem as LIGHTEST's.
+// vertex operators by Wick's theorem as LIGHTEST's; on the orbifold, its cosines as the circle's (in
+// the four sectors, as LIGHTEST's; up to h, h̄ ≤ WARM_H) and σ (not yet τ); on the Ising model, σ and ε.
 enum Probe { HEAT = 0, ENERGY = 1, MODULUS = 2, LIGHTEST = 3, QUENCH = 4, PRIMARY = 5 };
 constexpr int PROBES = 6;
 // PRIMARY's operator. On the two lines (sector 0) the vertex operator of momentum m and winding n,
@@ -219,13 +223,20 @@ bool probeExists(Probe p, Theory t, const Primary &q = {});
 // (pa) and giving it (pe), each with its cross-spectrum at a second pickup θ round the ring,
 // Σ_s P_s e^(isθ) over the line's spins s (the momentum the ring takes with it, as it takes w).
 // key: the line's name, kept as R moves: k for ENERGY and MODULUS (w = k), N for a cold family,
-// (j + 2048)·4096 + N + 2048 for LIGHTEST on a hot circle, w = jΔ + N.
+// (j + 2048)·4096 + N + 2048 for LIGHTEST on a hot circle, w = jΔ + N (and for cos(X/r) on a hot
+// orbifold, its twisted sector's lines at j = 0); on a hot orbifold σ's, 1 << 30 with the state it
+// leaves (warm::twistLines); on a hot Ising model, 8w for σ and w for ε.
 struct ProbeLine { uint32_t key; double w, pa, pe, xar, xai, xer, xei; };
 // The Δ that sits on the note (a key's, or a pedal's Ring note): 1 for ENERGY and MODULUS (their lowest lines are 2, 3, 4 …
 // times it, a missing fundamental), the gap for LIGHTEST and HEAT.
 double probeNote(Probe p, Theory t, double R, const Primary &q = {});
-// Whether the probe's hot spectrum is computed for the theory (else a hot ring sounds as a cold one).
-bool probeHot(Probe p, Theory t, const Primary &q = {});
+// Whether the probe's hot spectrum is computed for the theory (else a hot ring sounds as a cold one):
+// HEAT and ENERGY everywhere; every probe on the circle; MODULUS, LIGHTEST and PRIMARY (but τ) on the
+// orbifold; LIGHTEST and PRIMARY (σ, ε) on the Ising model. Given R (> 0), also whether at R: the
+// orbifold's cosines only up to WARM_H a side (h, h̄ ≤ 3/2; past it their twisted sectors' series reach
+// past what the FFT holds at a hot ring's temperatures, so they stay cold).
+constexpr double WARM_H = 1.5;
+bool probeHot(Probe p, Theory t, const Primary &q = {}, double R = 0);
 // What probeLines works in, allocated once.
 struct ProbeWork {
   FFT fft;                                 // the oscillators' distributions, by their generating functions
@@ -240,6 +251,9 @@ struct ProbeWork {
   double halvesOf[6] = {NAN, NAN, NAN, NAN, NAN, NAN}; // the last oscillator halves made (h, h̄, β_L, β_R, θ, tilt),
   std::vector<double> Po;                         // and what they came to
   std::vector<std::complex<double>> Xo;
+  FFT fft256, fft1024, fft2048;                         // the warm probes past the circle's (2dcft-warm.h): their FFTs,
+  static constexpr int WARM_SLOT = 2048 + 16, WARM_SLOTS = 32; // and their scratch, in slots
+  std::vector<std::complex<double>> warm;
   ProbeWork();
 };
 // The probe's lines up to w ≤ D (at most 64), in increasing w, lines of one w merged (the lowest

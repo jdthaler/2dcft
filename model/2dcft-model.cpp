@@ -10,6 +10,7 @@
 
 #include "2dcft-minimal.h"
 #include "2dcft-rational.h"
+#include "2dcft-warm.h"
 
 #include "2dcft-fdlibm.h"
 
@@ -867,7 +868,7 @@ int vertexLines(double R, int mq, int nq, double beta, double omega, double D, d
 
 } // namespace
 
-ProbeWork::ProbeWork() : fft(FFT_N), a(FFT_N), b(FFT_N), c(FFT_N), d(FFT_N), e(FFT_N), raw(RAW), starts(129 * 401 + 1024), slot(SLOTS_W), slotOf(RAW), wt(RAW), wt2(RAW), Po(FFT_N), Xo(FFT_N) {}
+ProbeWork::ProbeWork() : fft(FFT_N), a(FFT_N), b(FFT_N), c(FFT_N), d(FFT_N), e(FFT_N), raw(RAW), starts(129 * 401 + 1024), slot(SLOTS_W), slotOf(RAW), wt(RAW), wt2(RAW), Po(FFT_N), Xo(FFT_N), fft256(256), fft1024(1024), fft2048(2048), warm(static_cast<size_t>(WARM_SLOTS) * WARM_SLOT) {}
 
 // ---- Primaries ----
 
@@ -943,20 +944,83 @@ double probeNote(Probe p, Theory t, double R, const Primary &q) {
   return p == ENERGY || p == MODULUS ? 1 : gapOf(t, R);
 }
 
-bool probeHot(Probe p, Theory t, const Primary &) { return p == HEAT || p == ENERGY || t == CIRCLE; }
+bool probeHot(Probe p, Theory t, const Primary &q, double R) {
+  if (p == HEAT || p == ENERGY || t == CIRCLE) return true;
+  // the orbifold's (all but τ, the excited twist field; its cosines up to WARM_H) and the Ising model's σ and ε (2dcft-warm.h)
+  if (t == ORBIFOLD) {
+    if (p == MODULUS || p == LIGHTEST) return true;
+    if (p != PRIMARY || q.sector == 2) return false;
+    if (q.sector == 1 || !(R > 0)) return true;
+    const Field f = primaryOf(t, R, q);
+    return std::max(f.h, f.hb) <= WARM_H;
+  }
+  if (t == static_cast<Theory>(MINIMAL0)) return p == LIGHTEST || p == PRIMARY;
+  return false;
+}
+
+namespace {
+// Lines and their weight at w = 0 times s (the orbifold's share of the circle's states)
+void scaleLines(ProbeLine *l, int n, double s, double *dc) {
+  for (int i = 0; i < n; i++) { l[i].pa *= s; l[i].pe *= s; l[i].xar *= s; l[i].xai *= s; l[i].xer *= s; l[i].xei *= s; }
+  if (dc) { dc[0] *= s; dc[1] *= s; }
+}
+// The orbifold's and the Ising model's warm lines (probeHot), unmerged, into raw: the orbifold's cosines and modulus
+// as the circle's at R, weighed by the untwisted states' share, and the sectors the circle has not; its twist field
+// σ, and the Ising model's σ and ε, from their torus correlators (2dcft-warm.h). dc as probeLines' (zeroed).
+int warmLines(Probe p, Theory t, double R, double beta, double omega, double theta, double D, ProbeLine *raw, ProbeWork &work, double *dc, const Primary &q) {
+  const double bL = beta * (1 - omega), bR = beta * (1 + omega), r = dual(R);
+  if (t != ORBIFOLD) {
+    const Field f = p == LIGHTEST ? Field{1.0 / 16, 1.0 / 16} : primaryOf(t, R, q);
+    return f.h < 0.25 ? warm::isingSigmaLines(bL, bR, theta, D, raw, RAW, work) : warm::isingEpsilonLines(bL, bR, theta, D, raw, RAW, work, dc);
+  }
+  const Ensemble e = ensemble(CIRCLE, R, beta, omega);
+  const warm::Sectors s = warm::sectors(e.Z, bL, bR);
+  if (p == MODULUS) {
+    int n = modulusLines(e.lh, e.lhb, e.lhhb, bL, bR, D, theta, raw, dc);
+    scaleLines(raw, n, s.U, dc);
+    return n + warm::modulusSectors(bL, bR, theta, D, s, raw + n, RAW - n, work, dc);
+  }
+  // σ: the lightest up to r = 2 (where cos(X/r) is as light)
+  if (p == PRIMARY ? q.sector == 1 : r <= 2) return warm::twistLines(r, bL, bR, theta, D, e.Z / (2 * s.U), raw, RAW, work, dc);
+  double d[2] = {0, 0};
+  int n;
+  if (p == LIGHTEST) {
+    // cos(X/r), keyed as the circle's lightest operator's: (j + 2048)·4096 + N + 2048, w = j/2r² + N
+    n = lightestLines(R, beta, omega, D, theta, raw, RAW, work, d);
+    scaleLines(raw, n, s.U, d);
+    const double h = 1 / (4 * r * r);
+    n += warm::cosineSectors(h, h, 1, 0, bL, bR, theta, D, s, raw + n, RAW - n, work, d,
+                             [](int j, int, int N) { return static_cast<uint32_t>((j + 2048) * 4096 + (N + 2048)); });
+  } else {
+    // cos of (m, n), keyed as the circle's vertex operator's, in its frame (vertexLines)
+    const Field f = primaryOf(t, R, q);
+    n = vertexLines(R, q.m, q.n, beta, omega, D, theta, raw, RAW_V, work, d);
+    scaleLines(raw, n, s.U, d);
+    const int mq = R >= 1 ? q.m : q.n, nq = R >= 1 ? q.n : q.m;
+    n += warm::cosineSectors(f.h, f.hb, mq, nq, bL, bR, theta, D, s, raw + n, RAW - n, work, d, [](int j, int k, int N) {
+      return static_cast<uint32_t>(((j + 256) * 2048 + (k + 1024)) * 512 + (N + 256));
+    });
+  }
+  if (dc) { dc[0] += d[0]; dc[1] += d[1]; }
+  return n;
+}
+} // namespace
 
 int probeLines(Probe p, Theory t, double R, double beta, double omega, double theta, double D, ProbeLine *out, int max, ProbeWork &work, double *dc, const Primary &q, double reach, double flux) {
   omega = turnable(omega);
   D = std::min(D, 64.0);
   if (dc) dc[0] = dc[1] = 0;
   if (p != HEAT && p != QUENCH && !probeExists(p, t, q)) return 0; // (no modulus on the minimal models: the engine heats instead)
-  const bool cold = coldBeta(beta) || !probeHot(p, t, q);
+  const bool cold = coldBeta(beta) || !probeHot(p, t, q, R);
   // under a flux (the circle's): the twisted sector, in the frame r = dual(R) (vertexLines' own below R = 1)
   const double a = t == CIRCLE ? fluxOf(flux) : 0, r = dual(R), h0 = a * a / (4 * r * r); // h0: the ground state's h = h̄
   ProbeLine *raw = work.raw.data();
   int n = 0;
-  bool vertex = false; // lines as a hot vertex operator's (merged by w, then kept by reach)
-  switch (p) {
+  bool vertex = false, warm = false; // lines as a hot vertex operator's (merged by w, then kept by reach); past the circle's
+  if (!cold && (t == ORBIFOLD || t == static_cast<Theory>(MINIMAL0)) && (p == LIGHTEST || p == PRIMARY || p == MODULUS)) {
+    n = warmLines(p, t, R, beta, omega, theta, D, raw, work, dc, q);
+    vertex = warm = true;
+  } else switch (p) {
     case HEAT: case QUENCH: return 0;
     case ENERGY: {
       const double c = centralCharge(t);
@@ -1021,6 +1085,16 @@ int probeLines(Probe p, Theory t, double R, double beta, double omega, double th
       l.key = std::min(l.key, q2.key);
     }
     for (int i = 0; i < m; i++) slot[slotOf[i]] = {}; // (the hash emptied again)
+    if (warm) { // (the orbifold's reflected sectors' lines are signed, their sums at each w not: a sum under 0 is rounding)
+      int k = 0;
+      for (int i = 0; i < m; i++) {
+        ProbeLine l = raw[i];
+        if (!(l.pa > 0)) { l.pa = 0; l.xar = l.xai = 0; }
+        if (!(l.pe > 0)) { l.pe = 0; l.xer = l.xei = 0; }
+        if (l.pa + l.pe > 0) raw[k++] = l;
+      }
+      m = k;
+    }
     if (m > max) { // the strongest max by what the pulse reaches of them (each weighed once), in their order
       double *wt = work.wt.data(), *w2 = work.wt2.data();
       for (int i = 0; i < m; i++) wt[i] = w2[i] = raw[i].w * (raw[i].pa + raw[i].pe) * (reach > 0 ? fd::exp(-reach * raw[i].w * raw[i].w) : 1);

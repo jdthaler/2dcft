@@ -16,6 +16,7 @@ they each carried their own, and the two had drifted apart.
 | File | What it holds |
 | --- | --- |
 | `model/2dcft-model.h`, `.cpp` | The catalog: every unitary c = 1 theory (the circle and its orbifold at any radius, and the three isolated ones), the minimal models, and the theories past c = 1. Their spectra and torus partition functions, a flux through the ring, and the ring in equilibrium at β turning at Ω (the ensemble, `solveBeta`, the circle's zero modes, Ising's ⟨ε⟩). The probes' spectral functions (`probeLines`), the quench from a boundary state, the line families and the Rational lock. |
+| `model/2dcft-warm.h`, `.cpp` | The warm probes past the circle's: the orbifold's twist field σ (from the double cover's Prym period), the sectors of its cosines and modulus that the circle has not (the reflection's trace and the twisted sector), and the Ising model's σ and ε from their torus correlators. Internal to `probeLines`. |
 | `model/2dcft-minimal.h`, `.cpp` | The unitary minimal models: Kac tables, the A, D and E modular invariants, characters, S matrices, boundary states (Cardy's, and Behrend, Pearce, Petkova and Zuber's on D and E). |
 | `model/2dcft-rational.h`, `.cpp` | The theories past c = 1 (parafermions, N = 1 and N = 2 minimal models, W-algebras, cosets, Ising × a minimal model): their representations, characters, S matrices and quenches. |
 | `model/2dcft-fft.h`, `.cpp` | A radix-2 FFT, for the oscillators' distributions. |
@@ -42,7 +43,12 @@ headers say what each function computes and in what units.
 * T + T̄'s lines from the Virasoro algebra with KMS, 2k⟨h⟩ + c(k³ − k)/12 over 1 − e^(−βk), and
   detailed balance, pe = e^(−βw) pa with xe = e^(−βw) xa in both parts (the phase convention a second
   pickup round the ring relies on);
-* the circle's zero modes against ln Z: ⟨p_L p_R⟩ = (1/2β) ∂ ln Z/∂ ln R.
+* the circle's zero modes against ln Z: ⟨p_L p_R⟩ = (1/2β) ∂ ln Z/∂ ln R;
+* the warm probes past the circle against the theories they equal (Ginsparg 1988; Dijkgraaf, Verlinde and
+  Verlinde 1988): the orbifold at r = 1 as the circle at R = 2 (σ as e^(iX/2), cos X as e^(iX), its modulus
+  and cos 2X as the circle's three scalars of weights (1, 1)), the orbifold at √2 as two Ising models (σ,
+  ε, the modulus as ε ⊗ ε, cos(X/√2) as σ ⊗ σ), with detailed balance, the cold limit and the same lines at
+  every θ.
 
 The players test far more of the model through their own WebAssembly (Forte's `test/2dcft-tests.mjs`,
 PhuzzBox's `test/2dcft-tests.mjs`). CI runs these tests on Linux, macOS and Windows, and as WebAssembly
