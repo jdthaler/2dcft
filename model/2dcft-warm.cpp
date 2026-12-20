@@ -286,8 +286,9 @@ constexpr double TINY = 1e-15; // a transition of a smaller weight is none
 constexpr double NOISE = 1e-15; // the rounding of a coefficient, of the contour's samples' size
 constexpr double FAINT = 1e-12; // a start whose lines are all under this adds nothing
 constexpr int OCT = 64;         // the octaves the pairing tells apart
-constexpr int TWIST_M = 1024;  // the most points (past them, at β under 0.25, a start's hottest coefficients are left out:
-                               // under 1e-12 of the whole at β = 2/9, the hottest Forte takes τ)
+constexpr int TWIST_M = 512;    // the most points (past them, at β under 0.46, a start's hottest coefficients are left out:
+                               // under 5e-12 of the whole at β = 2/9, the hottest Forte takes τ, to D = 40; 1024 points
+                               // cost twice as much there)
 
 // ln q − ln(λ/16) of Jacobi's nome series (above, twistContour)
 C jacobiTail(C lam) {
